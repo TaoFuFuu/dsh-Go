@@ -544,6 +544,26 @@ class RelayTransport implements LeaseAwareTransport {
     _deliver(() => _onData!(data, counter));
   }
 
+  void _onDecodedRelayFrame(RelayCiphertextFrame frame) {
+    if (_closed) return;
+    try {
+      _receiveDecodedRelay(frame);
+    } on ProtocolError catch (error) {
+      _fail(RemoteTransportClosed(error.code, error.message, retryable: !_incompatibleCodes.contains(error.code)));
+    } on RemoteTransportException catch (error) {
+      _fail(RemoteTransportClosed(error.code, error.message, retryable: error.retryable));
+    }
+  }
+
+  void _receiveDecodedRelay(RelayCiphertextFrame frame) {
+    if (frame.connectionId != _connectionId || frame.targetDeviceId != _deviceId) {
+      throw const ProtocolError('Received a relay frame for an unknown connection.');
+    }
+    if (_data != null && !_dataReady) throw const ProtocolError('Relay data arrived before relay.ready.');
+    if (_lease?.isValid == false) return;
+    _deliver(() => _onData!(frame.ciphertext, frame.counter));
+  }
+
   void _receiveHandshake(JsonMap p) {
     if (p['connectionId'] != _connectionId || p['targetDeviceId'] != _deviceId) {
       throw const ProtocolError('Received a secure handshake frame for an unknown connection.');
@@ -595,7 +615,14 @@ class RelayTransport implements LeaseAwareTransport {
     final RelayDataSocket socket;
     try {
       if (_isolateDataSocket) {
-        socket = await IsolateRelayDataSocket.connect(endpoint, _timeout);
+        socket = await IsolateRelayDataSocket.connect(
+          endpoint,
+          _timeout,
+          limits: _limits,
+          // Keep raw frames when a tracer is attached so data-in tracing is
+          // byte-for-byte identical to the direct socket path.
+          decodeRelay: _tracer == null,
+        );
       } else {
         socket = DirectRelayDataSocket(await _connector(endpoint, _timeout));
       }
@@ -610,7 +637,12 @@ class RelayTransport implements LeaseAwareTransport {
     _data = socket;
     socket.listen(
       onData: (Object? raw) {
-        if (identical(_data, socket)) _onDataMessage(raw);
+        if (!identical(_data, socket)) return;
+        if (raw is RelayCiphertextFrame) {
+          _onDecodedRelayFrame(raw);
+        } else {
+          _onDataMessage(raw);
+        }
       },
       onError: (Object _) {
         if (identical(_data, socket)) {
@@ -884,13 +916,32 @@ class RelayTransport implements LeaseAwareTransport {
 
   @override
   Future<void> send(Uint8List ciphertext, {required int counter}) async {
+    final connectionId = _requireConnection();
+    final data = _data;
+    if (data != null && data is RelayCiphertextSender && _tracer == null) {
+      final sender = data as RelayCiphertextSender;
+      if (!data.isOpen) {
+        throw const RemoteTransportException('CONNECTION_FAILED', 'Relay data socket is not open.');
+      }
+      try {
+        sender.sendRelayCiphertext(
+          ciphertext: ciphertext,
+          counter: counter,
+          connectionId: connectionId,
+          targetDeviceId: _hostDeviceId,
+        );
+      } on Object {
+        throw const RemoteTransportException('CONNECTION_FAILED', 'Relay data socket write failed.');
+      }
+      return;
+    }
     final payload = {
-      'connectionId': _requireConnection(),
+      'connectionId': connectionId,
       'targetDeviceId': _hostDeviceId,
       'counter': counter,
       'ciphertext': toBase64Url(ciphertext),
     };
-    if (_data != null) {
+    if (data != null) {
       _sendData('relay', payload);
     } else {
       _sendControl('relay', payload);

@@ -19,6 +19,7 @@ class _IsolateRelayServer {
   final sockets = <WebSocket>[];
   final dataAttached = Completer<WebSocket>();
   final dataReceived = <String>[];
+  final relayReceived = Completer<Map<String, dynamic>>();
 
   Uri get controlUrl => Uri.parse('ws://127.0.0.1:${http.port}/control');
 
@@ -48,6 +49,8 @@ class _IsolateRelayServer {
           );
         } else if (frame['type'] == 'pong') {
           dataReceived.add('pong');
+        } else if (frame['type'] == 'relay') {
+          if (!relayReceived.isCompleted) relayReceived.complete(frame);
         }
       });
       return;
@@ -137,6 +140,60 @@ void main() {
     expect(received[2].$1, frames[2]);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(server.dataReceived, contains('pong'));
+
+    // Outgoing ciphertext is encoded (base64url + JSON) in the worker too.
+    await transport.send(Uint8List.fromList([4, 5, 6]), counter: 7);
+    final outgoing = await server.relayReceived.future.timeout(_watchdog);
+    final payload = outgoing['payload'] as Map<String, dynamic>;
+    expect(payload['connectionId'], 'connection');
+    expect(payload['targetDeviceId'], 'host');
+    expect(payload['counter'], 7);
+    final cipher = (payload['ciphertext'] as String).replaceAll('-', '+').replaceAll('_', '/');
+    expect(base64.decode(cipher.padRight((cipher.length + 3) ~/ 4 * 4, '=')), [4, 5, 6]);
+
+    await transport.close();
+    await server.close();
+  });
+
+  test('isolate relay keeps the raw tracing path when a tracer is attached', () async {
+    final server = await _IsolateRelayServer.start();
+    final traces = <String>[];
+    final transport = await RelayTransport.connect(
+      url: server.controlUrl,
+      deviceId: 'phone',
+      accessToken: 'test-token',
+      hostDeviceId: 'host',
+      isolateDataSocket: true,
+      tracer: (direction, frame) {
+        traces.add('$direction:${frame['type']}');
+        final payload = frame['payload'];
+        if (payload is Map && payload.containsKey('ciphertext')) {
+          traces.add('ciphertext:${payload['ciphertext']}');
+        }
+      },
+    ).timeout(_watchdog);
+    final done = Completer<void>();
+    transport.listen(
+      onData: (data, counter) {
+        if (!done.isCompleted) done.complete();
+      },
+      onHandshake: (step, data) {},
+      onClosed: (reason) {
+        if (!done.isCompleted) done.complete();
+      },
+    );
+    final dataSocket = await server.dataAttached.future.timeout(_watchdog);
+    dataSocket.add(
+      _frame('relay', {
+        'connectionId': 'connection',
+        'targetDeviceId': 'phone',
+        'counter': 0,
+        'ciphertext': base64Url.encode([1, 2, 3]).replaceAll('=', ''),
+      }),
+    );
+    await done.future.timeout(_watchdog);
+    expect(traces, contains('data-in:relay'));
+    expect(traces, contains('ciphertext:<redacted>'));
     await transport.close();
     await server.close();
   });

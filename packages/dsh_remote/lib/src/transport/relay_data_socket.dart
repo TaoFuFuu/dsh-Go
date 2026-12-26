@@ -6,12 +6,45 @@
 // even while the UI isolate is busy, the worker keeps consuming frames from
 // the relay node, so the relay server's peer queue does not time out.
 //
-// No received frame is dropped. Every frame is forwarded to the main isolate
-// and processed by the existing RelayTransport / SecureChannel path.
+// No received frame is dropped. Bulk `relay` frames are JSON-validated and
+// base64url-decoded in the worker and handed to the main isolate as compact
+// typed bytes; the main isolate still does the Noise decryption, DSHF
+// reassembly and RPC dispatch. Control frames and any frame the worker cannot
+// decode are forwarded as raw text so error handling stays identical.
 
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
+
+import '../protocol/control.dart';
+import '../util/bytes.dart';
+
+/// A decoded Relay ciphertext frame produced off the main isolate.
+class RelayCiphertextFrame {
+  RelayCiphertextFrame({
+    required this.ciphertext,
+    required this.counter,
+    required this.connectionId,
+    required this.targetDeviceId,
+  });
+
+  final Uint8List ciphertext;
+  final int counter;
+  final String connectionId;
+  final String targetDeviceId;
+}
+
+/// Optional compact send path for sockets that encode Relay frames off the
+/// main isolate (the main isolate skips base64url + JSON string allocation).
+abstract class RelayCiphertextSender {
+  void sendRelayCiphertext({
+    required Uint8List ciphertext,
+    required int counter,
+    required String connectionId,
+    required String targetDeviceId,
+  });
+}
 
 /// Minimal socket surface used by [RelayTransport] for the relay data plane.
 abstract class RelayDataSocket {
@@ -73,7 +106,7 @@ class DirectRelayDataSocket implements RelayDataSocket {
 /// main isolate still performs the existing protocol decoding, Noise
 /// decryption and RPC dispatch, but a stalled main isolate can no longer stop
 /// the relay node from flushing the peer queue.
-class IsolateRelayDataSocket implements RelayDataSocket {
+class IsolateRelayDataSocket implements RelayDataSocket, RelayCiphertextSender {
   IsolateRelayDataSocket._(this._isolate, this._events);
 
   final Isolate _isolate;
@@ -90,11 +123,23 @@ class IsolateRelayDataSocket implements RelayDataSocket {
   void Function()? _onDone;
   Timer? _killTimer;
 
-  static Future<IsolateRelayDataSocket> connect(Uri endpoint, Duration timeout) async {
+  static Future<IsolateRelayDataSocket> connect(
+    Uri endpoint,
+    Duration timeout, {
+    ControlFrameLimits limits = const ControlFrameLimits(),
+    bool decodeRelay = true,
+  }) async {
     final events = ReceivePort();
     final isolate = await Isolate.spawn<List<Object?>>(
       _relayDataSocketWorker,
-      <Object?>[events.sendPort, endpoint.toString(), timeout.inMilliseconds],
+      <Object?>[
+        events.sendPort,
+        endpoint.toString(),
+        timeout.inMilliseconds,
+        limits.maxControlFrameBytes,
+        limits.maxRelayFrameBytes,
+        decodeRelay,
+      ],
       debugName: 'relay-data-socket',
       errorsAreFatal: true,
     );
@@ -131,6 +176,19 @@ class IsolateRelayDataSocket implements RelayDataSocket {
         if (!_opened.isCompleted) _opened.complete();
       case 'message':
         if (!_closed && raw.length > 1) _onData?.call(raw[1]);
+      case 'relay':
+        if (!_closed && raw.length > 4) {
+          final payload = raw[1];
+          final bytes = payload is TransferableTypedData ? payload.materialize().asUint8List() : payload as Uint8List;
+          _onData?.call(
+            RelayCiphertextFrame(
+              ciphertext: bytes,
+              counter: raw[2] as int,
+              connectionId: raw[3] as String,
+              targetDeviceId: raw[4] as String,
+            ),
+          );
+        }
       case 'error':
         final message = raw.length > 1 ? '${raw[1]}' : 'relay data socket error';
         if (!_opened.isCompleted) {
@@ -187,6 +245,20 @@ class IsolateRelayDataSocket implements RelayDataSocket {
   }
 
   @override
+  void sendRelayCiphertext({
+    required Uint8List ciphertext,
+    required int counter,
+    required String connectionId,
+    required String targetDeviceId,
+  }) {
+    final commands = _commands;
+    if (!isOpen || commands == null) {
+      throw StateError('Relay data socket is not open.');
+    }
+    commands.send(<Object?>['sendRelay', ciphertext, counter, connectionId, targetDeviceId]);
+  }
+
+  @override
   Future<void> close([int code = 1000, String? reason]) async {
     if (_closed) return;
     _closed = true;
@@ -217,13 +289,19 @@ class IsolateRelayDataSocket implements RelayDataSocket {
   }
 }
 
-/// Worker entry point. Owns the real [WebSocket] and forwards every received
-/// frame immediately over [SendPort]; it never parses, decrypts or drops
-/// protocol frames.
+/// Worker entry point. Owns the real [WebSocket]. It validates and decodes
+/// Relay data frames in this isolate (moving JSON/base64url work and its
+/// temporary allocations off the UI isolate), then forwards compact events
+/// over [SendPort]; it never decrypts and never drops protocol frames.
 void _relayDataSocketWorker(List<Object?> args) {
   final SendPort events = args[0] as SendPort;
   final String url = args[1] as String;
   final int timeoutMs = args[2] as int;
+  final ControlFrameLimits limits = ControlFrameLimits(
+    maxControlFrameBytes: args.length > 3 ? args[3] as int? : null,
+    maxRelayFrameBytes: args.length > 4 ? args[4] as int? : null,
+  );
+  final bool decodeRelay = args.length > 5 ? args[5] as bool? ?? true : true;
   final ReceivePort commands = ReceivePort();
   WebSocket? socket;
   StreamSubscription<dynamic>? subscription;
@@ -281,9 +359,27 @@ void _relayDataSocketWorker(List<Object?> args) {
             subscription = ws.listen(
               (Object? raw) {
                 if (finished) return;
-                // Keep exact wire text: main isolate runs the existing schema
-                // validation and Noise path unchanged.
                 if (raw is String) {
+                  if (decodeRelay) {
+                    try {
+                      final frame = decodeRelayDataFrame(raw, limits);
+                      if (frame.type == 'relay') {
+                        final p = frame.payload;
+                        final ciphertext = fromBase64Url(p['ciphertext']! as String);
+                        send(<Object?>[
+                          'relay',
+                          TransferableTypedData.fromList(<TypedData>[ciphertext]),
+                          p['counter'],
+                          p['connectionId'],
+                          p['targetDeviceId'],
+                        ]);
+                        return;
+                      }
+                    } on Object {
+                      // Fall through with the raw text: the main isolate keeps
+                      // the original validation/error path for malformed frames.
+                    }
+                  }
                   send(<Object?>['message', raw]);
                 } else {
                   // Relay data frames are text JSON; a binary frame is a
@@ -328,6 +424,25 @@ void _relayDataSocketWorker(List<Object?> args) {
         if (raw is! String || ws == null) return;
         try {
           ws.add(raw);
+        } on Object catch (error) {
+          if (finished) return;
+          send(<Object?>['error', error.toString()]);
+          unawaited(shutdown());
+        }
+      case 'sendRelay':
+        final ws = socket;
+        if (message.length < 5 || ws == null) return;
+        try {
+          final encoded = encodeRelayDataFrame(
+            ControlFrame('relay', {
+              'connectionId': message[3] as String,
+              'targetDeviceId': message[4] as String,
+              'counter': message[2] as int,
+              'ciphertext': toBase64Url(message[1] as Uint8List),
+            }),
+            limits,
+          );
+          ws.add(encoded);
         } on Object catch (error) {
           if (finished) return;
           send(<Object?>['error', error.toString()]);
