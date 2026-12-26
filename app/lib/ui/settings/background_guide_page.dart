@@ -466,9 +466,21 @@ class _RemoteBackgroundSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final options = ref.watch(remoteBackgroundOptionsProvider).value;
+    final android = ref.watch(operatingSystemProvider) == 'android';
     return SettingsSection(
       title: l10n.remoteBackgroundProtectionTitle,
       children: [
+        if (android)
+          SettingsSwitchTile(
+            key: const ValueKey('remote-background-keep-alive'),
+            title: l10n.remoteBackgroundKeepAlive,
+            subtitle: l10n.remoteBackgroundKeepAliveHint,
+            value: options?.keepAlive ?? true,
+            onChanged: options == null
+                ? null
+                : (value) =>
+                      _set(context, () => ref.read(remoteBackgroundOptionsProvider.notifier).setKeepAlive(value)),
+          ),
         SettingsSwitchTile(
           key: const ValueKey('remote-background-audio'),
           title: l10n.backgroundProtectionAudio,

@@ -386,6 +386,7 @@ class RemoteAccount {
     this.compactHistory = false,
     this.directTimeout = const Duration(seconds: 8),
     this.iceServersTimeout = const Duration(seconds: 10),
+    this.isolateRelayDataSocket = false,
   }) : serverUrl = normalizeServerUrl(serverUrl ?? defaultRemoteServer),
        _secrets = secrets,
        _socketConnector = socketConnector {
@@ -436,6 +437,10 @@ class RemoteAccount {
   /// Budget for each connection's fresh STUN/TURN credential request,
   /// separate from the DataChannel negotiation deadline.
   final Duration iceServersTimeout;
+
+  /// Read the Relay node data WebSocket in a background isolate so a busy
+  /// main isolate cannot stop the relay server's peer queue from draining.
+  final bool isolateRelayDataSocket;
   late final RemoteServerApi api;
   final SecretStore _secrets;
   final ControlSocketConnector? _socketConnector;
@@ -1235,8 +1240,8 @@ class RemoteAccount {
     HostTrustPrompt? confirmNewHost,
     MuxOptions muxOptions = const MuxOptions(),
     Duration timeout = const Duration(seconds: 30),
-    Duration healthInterval = const Duration(seconds: 25),
-    Duration healthTimeout = const Duration(seconds: 10),
+    Duration healthInterval = const Duration(seconds: 45),
+    Duration healthTimeout = const Duration(seconds: 30),
     DshTracer? tracer,
   }) async {
     final accountEpoch = _accountEpoch;
@@ -1369,7 +1374,8 @@ class RemoteAccount {
 
     // 2. Data plane: direct when enabled and negotiated, else the Relay
     // (refresh once when the token is refused).
-    route.gateway = await route.load() ??
+    route.gateway =
+        await route.load() ??
         await _withToken((current) {
           token = current;
           return api.discoverHostGateway(current, host.id);
@@ -1717,6 +1723,7 @@ class RemoteAccount {
     tracer: controlTracer,
     offerDirect: direct,
     preferredTransports: preferred,
+    isolateDataSocket: isolateRelayDataSocket,
   );
 
   Future<String> _checkPin(RemoteHost host, AuthorizedPeer peer, HostTrustPrompt? confirm) async {

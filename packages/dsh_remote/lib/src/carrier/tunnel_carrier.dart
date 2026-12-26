@@ -123,10 +123,10 @@ class RemoteTunnelCarrier extends DshCarrier
   RemoteTunnelCarrier({
     required this.hostId,
     required RemoteSessionOpener open,
-    this.callTimeout = const Duration(seconds: 65),
-    this.streamControlTimeout = const Duration(seconds: 15),
-    this.healthInterval = const Duration(seconds: 25),
-    this.healthTimeout = const Duration(seconds: 10),
+    this.callTimeout = const Duration(seconds: 120),
+    this.streamControlTimeout = const Duration(seconds: 60),
+    this.healthInterval = const Duration(seconds: 45),
+    this.healthTimeout = const Duration(seconds: 30),
     DshTracer? tracer,
   }) : _open = open,
        _tracer = tracer;
@@ -863,7 +863,9 @@ class _TunnelLink implements DshMuxLink {
         'error': {
           'code': error is RemoteRpcException ? error.code : 'INVALID_MESSAGE',
           'message': 'Remote stream transfer failed: $error',
-          'details': const <String, Object?>{},
+          'details': {
+            if (error is RemoteRpcException && error.retryable) 'retryable': true,
+          },
         },
       });
     });
@@ -895,14 +897,15 @@ class _TunnelLink implements DshMuxLink {
           chunks != (bytes + remoteTransferChunkBytes - 1) ~/ remoteTransferChunkBytes) {
         throw const DshProtocolException('Invalid remote stream transfer descriptor');
       }
-      final watch = Stopwatch()..start();
       final out = BytesBuilder(copy: false);
       for (var index = 0; index < chunks!; index++) {
         if (_closed || !_streams.contains(streamId)) throw const DshClosedException('Stream cancelled');
-        final remainingTime = _carrier.callTimeout - watch.elapsed;
-        if (remainingTime <= Duration.zero) throw const DshProtocolException('Remote stream transfer timed out');
         final chunk = asMapOrEmpty(
-          await _rpc.call('harness.remote.transfer.read', {'transferId': id, 'index': index}, timeout: remainingTime),
+          await _rpc.call(
+            'harness.remote.transfer.read',
+            {'transferId': id, 'index': index},
+            timeout: _carrier.callTimeout,
+          ),
         );
         final text = asString(chunk['data']);
         if (chunk['transferId'] != id || chunk['index'] != index || text == null) {
@@ -961,7 +964,10 @@ class _TunnelLink implements DshMuxLink {
               'error': {
                 'code': asString(failure['code']) ?? 'internal',
                 'message': asString(failure['message']) ?? 'The remote Harness stream failed.',
-                'details': _serviceDetails(failure),
+                'details': {
+                  ..._serviceDetails(failure),
+                  if (failure['retryable'] == true) 'retryable': true,
+                },
               },
             });
           case 'peer-disconnected':
@@ -1021,6 +1027,7 @@ class _TunnelLink implements DshMuxLink {
                   if (error is RemoteRpcException && !error.isLocal && code == 'METHOD_NOT_ALLOWED')
                     ...{'endpoint': endpoint, 'remote': true},
                   if (error is RemoteRpcException) ...asMapOrEmpty(error.details),
+                  if (error is RemoteRpcException && error.retryable) 'retryable': true,
                 },
               },
             });

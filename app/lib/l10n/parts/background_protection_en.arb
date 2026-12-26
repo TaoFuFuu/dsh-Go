@@ -27,6 +27,8 @@
   "backgroundProtectionCleanup": "Wrapping up the previous protection session…",
   "backgroundProtectionUpdateFailed": "Couldn’t update background protection. Check status and retry.",
   "remoteBackgroundProtectionTitle": "Remote connection protection",
+  "remoteBackgroundKeepAlive": "Keep connection alive in background",
+  "remoteBackgroundKeepAliveHint": "Keeps the remote connection alive in the background to reduce reconnects. Uses more battery. When off, keep-alive only runs during active tasks or with the protections below.",
   "remoteBackgroundAudioHint": "Plays silent audio in the background (may use more battery). The system may still pause the connection.",
   "remoteBackgroundLocationHint": "Uses coarse background location only (never saved or sent). May use more battery.",
   "remoteBackgroundLocationPermission": "Grant background location access first."

@@ -116,6 +116,15 @@
 - **Phone control:** Optional on-device automation (Android Accessibility / Shizuku, iOS CoreDevice / XCTest, HarmonyOS system actions). Sensitive steps like passwords and payments stay blocked by default.
 - **Sharing, Tavern, and 6 languages:** Share cards, end-to-end encrypted web replays, a SillyTavern-compatible **Tavern**, and native UI in English, 简体中文, 日本語, Русский, 한국어, and Español.
 
+## Stability improvements in this fork
+
+This fork (`TaoFuFuu/dsh-Go`) is based on upstream `ccch1mneyyy/dsh-Go` (`main` @ `9a2c6fe1`) and keeps these sync, relay and background-stability changes on its `main` branch:
+
+- **Slow-snapshot sync fixes:** remote tunnel call timeout 65s → 120s and stream-control timeout 15s → 60s; stream transfer reads use a per-chunk timeout instead of one budget for the whole file; `retryable` is preserved in stream errors; `_SessionWatch` retries `RPC_TIMEOUT` and `RATE_LIMITED`; the UI no longer cancels a healthy slow `session/follow` snapshot after a 10s deadline, so late snapshots can unlock the session.
+- **Health and reconnect probes:** default remote `healthInterval` 25s → 45s and `healthTimeout` 10s → 30s, avoiding reconnect loops caused by a probe timing out too aggressively.
+- **Relay receive isolation:** the Relay node data WebSocket runs in a dedicated background Dart isolate (`packages/dsh_remote/lib/src/transport/relay_data_socket.dart`). Its worker keeps draining the socket and forwards every raw frame to the main isolate without parsing, decrypting or dropping anything; the existing schema validation, Noise decryption, SecureMessageCodec reassembly and RPC dispatch remain unchanged. A busy main isolate (large sync, rendering, switching sessions) can no longer make the relay node hit `peer queue timeout` (close code 4008) and force a reconnect. The production remote backend enables this with `isolateRelayDataSocket: true`.
+- **Background connection keep-alive switch:** on Android, **Background running → Remote connection protection** now has a **Keep connection alive in background** switch (saved in SharedPreferences, default on). When on, a partial wake lock is held whenever the remote link is active in the background, so CPU sleep or Doze does not drop the connection. When off, the original policy applies: the wake lock is held only while remote work is active or silent-audio / background-location protection is enabled. The switch is localized in zh/en/ja/ko/es/ru.
+
 ## Install
 
 - **Android (8.0+):** Get the `arm64` APK from [GitHub Releases](https://github.com/ccch1mneyyy/dsh-go/releases/latest) or [go.chimneys.ai](https://go.chimneys.ai/download) (supports in-app updates).

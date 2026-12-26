@@ -1268,7 +1268,11 @@ class _SessionWatch {
         error is DshTransportException ||
         error is DshProtocolException ||
         error is DshHttpException && (error.statusCode >= 500 || error.statusCode == 408 || error.statusCode == 429) ||
-        error is DshRemoteException && (error.code == 'gateway/internal' || error.details['retryable'] == true);
+        error is DshRemoteException &&
+            (error.code == 'gateway/internal' ||
+                error.code == 'RPC_TIMEOUT' ||
+                error.code == 'RATE_LIMITED' ||
+                error.details['retryable'] == true);
     if (!transient || ++_failures >= 6) return false;
     return _backoff(_failures - 1);
   }

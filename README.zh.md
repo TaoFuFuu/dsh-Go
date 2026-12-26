@@ -116,6 +116,15 @@
 - **手机操控**：按需开启本机辅助操作（Android 无障碍 / Shizuku、iOS CoreDevice / XCTest、鸿蒙系统操作），密码、支付等敏感界面默认拦截交还本人。
 - **分享、酒馆和六国语言**：支持分享卡、端到端加密对话回放链接、内置 SillyTavern 兼容**酒馆**，界面原生支持 English、简体中文、日本語、Русский、한국어 和 Español。
 
+## 本 fork 的稳定性优化
+
+本 fork（`TaoFuFuu/dsh-Go`）基于上游 `ccch1mneyyy/dsh-Go`（`main` @ `9a2c6fe1`），在其 `main` 分支上保留了以下同步、中继和后台稳定性优化：
+
+- **慢快照同步修复**：远程隧道调用超时 65s → 120s，流控制超时 15s → 60s；流传输读取改为每块单独计时，不再整文件共用一个预算；流错误详情保留 `retryable`；`_SessionWatch` 重试 `RPC_TIMEOUT` 和 `RATE_LIMITED`；界面不再用 10 秒 deadline 取消健康的慢 `session/follow` 快照，晚到的快照仍可解锁会话。
+- **健康探针与重连**：远程默认 `healthInterval` 25s → 45s、`healthTimeout` 10s → 30s，避免探活过于激进导致反复重连。
+- **中继接收隔离**：Relay 节点数据 WebSocket 放进独立的后台 Dart isolate（`packages/dsh_remote/lib/src/transport/relay_data_socket.dart`）。worker 持续排空 socket，把每个原始帧转发给主 isolate，不解析、不解密、不丢弃任何帧；原有的 schema 校验、Noise 解密、SecureMessageCodec 重组和 RPC 派发逻辑保持不变。主 isolate 忙于大快照、渲染或切换会话时，中继节点不会再触发 `peer queue timeout`（关闭码 4008）导致重连。生产远程 backend 通过 `isolateRelayDataSocket: true` 启用。
+- **后台保持连接开关**：Android 的「后台运行 → 远程连接保活」新增「后台保持连接」开关（写入 SharedPreferences，默认开启）。开启时，远程连接在后台激活期间持续持有 partial wake lock，CPU 休眠或 Doze 不会把连接掐断；关闭后恢复原本机制，只在远程任务运行中或开启静音音频保护、后台定位保护时持锁。开关已本地化为 zh/en/ja/ko/es/ru。
+
 ## 安装
 
 - **Android（8.0+）**：在 [GitHub Releases](https://github.com/ccch1mneyyy/dsh-go/releases/latest) 或[官网下载页](https://go.chimneys.ai/download)下 `arm64` APK（支持应用内更新）。

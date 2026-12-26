@@ -4450,6 +4450,13 @@ class L10nEn extends L10n {
   String get remoteBackgroundProtectionTitle => 'Remote connection protection';
 
   @override
+  String get remoteBackgroundKeepAlive => 'Keep connection alive in background';
+
+  @override
+  String get remoteBackgroundKeepAliveHint =>
+      'Keeps the remote connection alive in the background to reduce reconnects. Uses more battery. When off, keep-alive only runs during active tasks or with the protections below.';
+
+  @override
   String get remoteBackgroundAudioHint =>
       'Plays silent audio in the background (may use more battery). The system may still pause the connection.';
 

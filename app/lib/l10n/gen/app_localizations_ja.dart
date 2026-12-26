@@ -4300,6 +4300,13 @@ class L10nJa extends L10n {
   String get remoteBackgroundProtectionTitle => 'リモート接続の維持';
 
   @override
+  String get remoteBackgroundKeepAlive => 'バックグラウンドで接続を維持';
+
+  @override
+  String get remoteBackgroundKeepAliveHint =>
+      'バックグラウンドでもリモート接続を維持し、再接続を減らします。バッテリー消費が増えます。オフの場合は、タスク実行中または下の保護を有効にしたときだけ維持します。';
+
+  @override
   String get remoteBackgroundAudioHint => 'バックグラウンド移行時に無音再生で接続を維持します（バッテリー消費増）。システムにより接続が一時停止される場合があります。';
 
   @override

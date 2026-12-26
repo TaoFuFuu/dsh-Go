@@ -866,22 +866,13 @@ class ChatController extends Notifier<ChatState> {
     final ready = _syncReady.future;
     return _resyncFuture = (() async {
       try {
-        return await ready.timeout(
-              const Duration(seconds: 10),
-              onTimeout: () {
-                if (owner.mounted && identical(client, _client) && identical(listener, _listenOwner)) {
-                  _listenOwner = Object();
-                  _watchEnded = true;
-                  _markSyncing();
-                  if (!_syncReady.isCompleted) _syncReady.complete(false);
-                  unawaited(_sub?.cancel());
-                  state = state.copyWith(streamLost: true, loading: false);
-                }
-                return false;
-              },
-            ) &&
+        // The follow stream owns its own retry/backoff and snapshot deadline.
+        // A UI timer must not cancel a healthy slow snapshot (big history over
+        // the remote tunnel): a late snapshot can still unlock the session.
+        return await ready &&
             owner.mounted &&
             identical(client, _client) &&
+            identical(listener, _listenOwner) &&
             _canControl;
       } finally {
         if (identical(_resyncOwner, attempt)) {

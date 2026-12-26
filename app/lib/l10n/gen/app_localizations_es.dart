@@ -4517,6 +4517,13 @@ class L10nEs extends L10n {
   String get remoteBackgroundProtectionTitle => 'Protección de conexión remota';
 
   @override
+  String get remoteBackgroundKeepAlive => 'Mantener la conexión en segundo plano';
+
+  @override
+  String get remoteBackgroundKeepAliveHint =>
+      'Mantiene activa la conexión remota en segundo plano para evitar reconexiones. Consume más batería. Si está desactivado, solo se mantiene durante tareas activas o con las protecciones de abajo.';
+
+  @override
   String get remoteBackgroundAudioHint =>
       'Reproduce audio en silencio en segundo plano (puede consumir más batería). El sistema aún puede pausar la conexión.';
 

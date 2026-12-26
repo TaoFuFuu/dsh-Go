@@ -26,6 +26,8 @@
   "backgroundProtectionCleanup": "Finalizando la sesión anterior de protección en segundo plano…",
   "backgroundProtectionUpdateFailed": "No se pudo actualizar la protección en segundo plano. Revisa el estado e inténtalo de nuevo.",
   "remoteBackgroundProtectionTitle": "Protección de conexión remota",
+  "remoteBackgroundKeepAlive": "Mantener la conexión en segundo plano",
+  "remoteBackgroundKeepAliveHint": "Mantiene activa la conexión remota en segundo plano para evitar reconexiones. Consume más batería. Si está desactivado, solo se mantiene durante tareas activas o con las protecciones de abajo.",
   "remoteBackgroundAudioHint": "Reproduce audio en silencio en segundo plano (puede consumir más batería). El sistema aún puede pausar la conexión.",
   "remoteBackgroundLocationHint": "Usa solo ubicación aproximada en segundo plano (nunca se guarda ni se envía). Puede consumir más batería.",
   "remoteBackgroundLocationPermission": "Concede primero el permiso de ubicación en segundo plano."

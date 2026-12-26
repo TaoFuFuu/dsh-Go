@@ -223,7 +223,7 @@ void main() {
   );
 
   test(
-    'manual recovery deadline cancels its follow; late snapshot cannot unlock',
+    'manual recovery keeps the follow alive for a slow snapshot; late snapshot unlocks',
     () => scenario((h) async {
       h.followMode = 'hold';
       final deadlines = <_RecoveryDeadline>[];
@@ -247,32 +247,18 @@ void main() {
         // Inherited async continuations must delegate every later timer.
         capturing = false;
       }
-      expect(deadlines, hasLength(1), reason: 'only the synchronous recovery timeout');
+      expect(deadlines, isEmpty, reason: 'recovery must not arm a UI deadline that cancels the follow');
       await waitSync(() => h.follows.length == 2, 'recovery follow');
       final pending = h.follows.last;
       expect(h.state.controlReady, isFalse);
-      expect(deadlines.single.isActive, isTrue);
-      deadlines.single.fire();
-      expect(await recovery, isFalse);
-      expect(h.state.controlReady, isFalse);
-      expect(h.state.resyncing, isFalse);
-      await waitSync(
-        () => pending.socket.received.any((frame) => frame['type'] == 'cancel' && frame['streamId'] == pending.id),
-        'real mux cancel',
-      );
+      expect(h.state.resyncing, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(h.state.resyncing, isTrue);
       pending.socket.item(pending.id, syncSnapshot(2));
-      await Future<void>.delayed(const Duration(milliseconds: 40));
-      expect(h.state.controlReady, isFalse);
-      expect(h.observedTurns, [1]);
-      syncTrace('controlled recovery deadline', {
-        'capturedTimers': deadlines.length,
-        'deadlineTicks': deadlines.single.tick,
-        'cancelFrames': pending.socket.received
-            .where((frame) => frame['type'] == 'cancel' && frame['streamId'] == pending.id)
-            .toList(),
-        'lateSnapshotControlReady': h.state.controlReady,
-        'observedTurns': h.observedTurns,
-      });
+      expect(await recovery, isTrue);
+      expect(h.state.controlReady, isTrue);
+      expect(h.state.resyncing, isFalse);
+      expect(h.observedTurns, [1, 2]);
     }),
     timeout: const Timeout(Duration(seconds: 20)),
   );

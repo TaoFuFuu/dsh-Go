@@ -4292,6 +4292,12 @@ class L10nZh extends L10n {
   String get remoteBackgroundProtectionTitle => '远程连接保活';
 
   @override
+  String get remoteBackgroundKeepAlive => '后台保持连接';
+
+  @override
+  String get remoteBackgroundKeepAliveHint => '切到后台后持续保活，减少断线重连；会增加耗电。关闭后只在任务运行或开启下方保护时保活。';
+
+  @override
   String get remoteBackgroundAudioHint => '切后台时播静音保活，略增耗电；系统仍可能暂停连接。';
 
   @override

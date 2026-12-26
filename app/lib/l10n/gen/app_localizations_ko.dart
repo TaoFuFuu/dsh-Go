@@ -4307,6 +4307,13 @@ class L10nKo extends L10n {
   String get remoteBackgroundProtectionTitle => '원격 연결 유지 보호';
 
   @override
+  String get remoteBackgroundKeepAlive => '백그라운드 연결 유지';
+
+  @override
+  String get remoteBackgroundKeepAliveHint =>
+      '백그라운드에서도 원격 연결을 유지해 재연결을 줄여요. 배터리 소모가 늘어나요. 끄면 작업 중이거나 아래 보호 기능을 켰을 때만 유지해요.';
+
+  @override
   String get remoteBackgroundAudioHint =>
       '백그라운드로 전환될 때 무음을 재생해 연결을 유지해요. 배터리가 약간 더 소모될 수 있으며 시스템이 여전히 연결을 일시 중지할 수 있어요.';
 

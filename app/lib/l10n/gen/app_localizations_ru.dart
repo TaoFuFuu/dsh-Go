@@ -4618,6 +4618,13 @@ class L10nRu extends L10n {
   String get remoteBackgroundProtectionTitle => 'Защита удалённого подключения в фоне';
 
   @override
+  String get remoteBackgroundKeepAlive => 'Поддерживать подключение в фоне';
+
+  @override
+  String get remoteBackgroundKeepAliveHint =>
+      'Поддерживает удалённое подключение в фоне и снижает число переподключений. Расходует больше батареи. Если выключено, подключение поддерживается только во время активных задач или при включённых защитах ниже.';
+
+  @override
   String get remoteBackgroundAudioHint =>
       'Воспроизводит тихий звук в фоне (может слегка увеличить расход батареи). Система всё равно может приостановить соединение.';
 

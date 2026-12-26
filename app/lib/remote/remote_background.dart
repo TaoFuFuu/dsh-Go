@@ -13,7 +13,7 @@ import 'link_status.dart';
 
 const _channel = MethodChannel('io.github.ccch1mneyyy.dsh_app/remote_background');
 
-typedef RemoteBackgroundOptions = ({bool audio, bool location});
+typedef RemoteBackgroundOptions = ({bool audio, bool location, bool keepAlive});
 
 final remoteBackgroundOptionsProvider = AsyncNotifierProvider<RemoteBackgroundPreferences, RemoteBackgroundOptions>(
   RemoteBackgroundPreferences.new,
@@ -22,12 +22,14 @@ final remoteBackgroundOptionsProvider = AsyncNotifierProvider<RemoteBackgroundPr
 class RemoteBackgroundPreferences extends AsyncNotifier<RemoteBackgroundOptions> {
   static const _audioKey = 'remote_background_audio';
   static const _locationKey = 'remote_background_location';
+  static const _keepAliveKey = 'remote_background_keep_alive';
 
   // HarmonyOS freezes the app seconds after it leaves the foreground unless a
   // continuous task holds it, and the audio task is the only one remote has.
   RemoteBackgroundOptions _read(SharedPreferences prefs) => (
     audio: prefs.getBool(_audioKey) ?? ref.read(operatingSystemProvider) == 'ohos',
     location: prefs.getBool(_locationKey) ?? false,
+    keepAlive: prefs.getBool(_keepAliveKey) ?? true,
   );
 
   @override
@@ -35,6 +37,7 @@ class RemoteBackgroundPreferences extends AsyncNotifier<RemoteBackgroundOptions>
 
   Future<void> setAudio(bool enabled) => _set(_audioKey, enabled);
   Future<void> setLocation(bool enabled) => _set(_locationKey, enabled);
+  Future<void> setKeepAlive(bool enabled) => _set(_keepAliveKey, enabled);
 
   Future<void> _set(String key, bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
@@ -78,6 +81,9 @@ final remoteBackgroundProvider = Provider.autoDispose<void>((ref) {
     if (previous != null || enabled) unawaited(report('setRemoteAudio', enabled));
   }, fireImmediately: true);
   if (os == 'android') {
+    ref.listen(remoteBackgroundOptionsProvider.select((s) => s.value?.keepAlive ?? true), (previous, enabled) {
+      if (previous != null || enabled) unawaited(report('setRemoteKeepAlive', enabled));
+    }, fireImmediately: true);
     ref.listen(remoteBackgroundOptionsProvider.select((s) => s.value?.location ?? false), (previous, enabled) {
       if (previous != null || enabled) unawaited(report('setRemoteLocation', enabled));
     }, fireImmediately: true);

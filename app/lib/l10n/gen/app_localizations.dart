@@ -7957,6 +7957,18 @@ abstract class L10n {
   /// **'远程连接保活'**
   String get remoteBackgroundProtectionTitle;
 
+  /// No description provided for @remoteBackgroundKeepAlive.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台保持连接'**
+  String get remoteBackgroundKeepAlive;
+
+  /// No description provided for @remoteBackgroundKeepAliveHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'切到后台后持续保活，减少断线重连；会增加耗电。关闭后只在任务运行或开启下方保护时保活。'**
+  String get remoteBackgroundKeepAliveHint;
+
   /// No description provided for @remoteBackgroundAudioHint.
   ///
   /// In zh, this message translates to:

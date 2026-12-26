@@ -4,13 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RemoteWakeLockPolicyTest {
-    @Test fun idleBackgroundConnectionDoesNotHoldWakeLock() {
+    @Test fun keepAliveOffUsesOriginalIdlePolicy() {
         assertFalse(
             remoteBackgroundNeedsWakeLock(
                 backgroundActive = true,
                 remoteWorkActive = false,
                 audioEnabled = false,
                 locationEnabled = false,
+                keepAlive = false,
+            ),
+        )
+    }
+
+    @Test fun keepAliveHoldsWakeLockWhileBackgrounded() {
+        assertTrue(
+            remoteBackgroundNeedsWakeLock(
+                backgroundActive = true,
+                remoteWorkActive = false,
+                audioEnabled = false,
+                locationEnabled = false,
+                keepAlive = true,
             ),
         )
     }
@@ -22,6 +35,7 @@ class RemoteWakeLockPolicyTest {
                 remoteWorkActive = true,
                 audioEnabled = false,
                 locationEnabled = false,
+                keepAlive = false,
             ),
         )
         assertTrue(
@@ -30,6 +44,7 @@ class RemoteWakeLockPolicyTest {
                 remoteWorkActive = false,
                 audioEnabled = true,
                 locationEnabled = false,
+                keepAlive = false,
             ),
         )
         assertTrue(
@@ -38,6 +53,7 @@ class RemoteWakeLockPolicyTest {
                 remoteWorkActive = false,
                 audioEnabled = false,
                 locationEnabled = true,
+                keepAlive = false,
             ),
         )
     }
@@ -49,6 +65,7 @@ class RemoteWakeLockPolicyTest {
                 remoteWorkActive = true,
                 audioEnabled = true,
                 locationEnabled = true,
+                keepAlive = true,
             ),
         )
     }

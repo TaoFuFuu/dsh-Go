@@ -92,6 +92,7 @@ internal class RemoteBackgroundService : Service() {
             remoteWorkActive = remoteWorkActive,
             audioEnabled = audioEnabled,
             locationEnabled = locationEnabled,
+            keepAlive = keepAlive,
         )
         wakeLockGate.update(needed)
     }
@@ -190,6 +191,7 @@ internal class RemoteBackgroundService : Service() {
         private var remoteWorkActive = false
         private var audioEnabled = false
         private var locationEnabled = false
+        private var keepAlive = false
         private var visibleHosts = 0
         private var startPending = false
         private var running: RemoteBackgroundService? = null
@@ -224,6 +226,12 @@ internal class RemoteBackgroundService : Service() {
             running?.refreshWakeLock()
         }
 
+        fun setRemoteKeepAlive(enabled: Boolean) {
+            if (keepAlive == enabled) return
+            keepAlive = enabled
+            running?.refreshWakeLock()
+        }
+
         fun onHostStarted(context: Context) {
             if (++visibleHosts != 1) return
             running?.releaseResources(resetLocationType = true)
@@ -252,4 +260,5 @@ internal fun remoteBackgroundNeedsWakeLock(
     remoteWorkActive: Boolean,
     audioEnabled: Boolean,
     locationEnabled: Boolean,
-): Boolean = backgroundActive && (remoteWorkActive || audioEnabled || locationEnabled)
+    keepAlive: Boolean,
+): Boolean = backgroundActive && (keepAlive || remoteWorkActive || audioEnabled || locationEnabled)

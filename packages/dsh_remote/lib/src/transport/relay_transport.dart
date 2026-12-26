@@ -16,6 +16,7 @@ import '../protocol/close_semantics.dart';
 import '../protocol/control.dart';
 import '../util/bytes.dart';
 import 'control_lease.dart';
+import 'relay_data_socket.dart';
 import 'transport.dart';
 
 /// Opens the Control WebSocket (`wss://<server>/ws/v1/connect`); injectable
@@ -89,6 +90,7 @@ class RelayTransport implements LeaseAwareTransport {
     this._refreshAccessToken,
     this._onRediscoverGateway,
     this._isCancelled,
+    this._isolateDataSocket,
   );
 
   /// Connects and waits for `connect.accepted`.
@@ -116,6 +118,7 @@ class RelayTransport implements LeaseAwareTransport {
     List<RemoteTransportMode>? preferredTransports,
     Future<String> Function(bool forceRefresh)? refreshAccessToken,
     void Function()? onRediscoverGateway,
+    bool isolateDataSocket = false,
   }) async {
     if (isCancelled?.call() == true) {
       throw const RemoteTransportException('CLIENT_CLOSED', 'The connection owner closed.', retryable: false);
@@ -164,6 +167,7 @@ class RelayTransport implements LeaseAwareTransport {
       refreshAccessToken,
       onRediscoverGateway,
       isCancelled,
+      isolateDataSocket && connector == null,
     );
     try {
       await transport._open(accessToken).timeout(timeout);
@@ -203,6 +207,7 @@ class RelayTransport implements LeaseAwareTransport {
   final Future<String> Function(bool forceRefresh)? _refreshAccessToken;
   final void Function()? _onRediscoverGateway;
   final bool Function()? _isCancelled;
+  final bool _isolateDataSocket;
   final String _deviceId;
   final String _hostDeviceId;
   final ControlTracer? _tracer;
@@ -234,7 +239,7 @@ class RelayTransport implements LeaseAwareTransport {
   bool Function()? _webRtcAlive;
 
   /// Relay node data socket, once assigned.
-  WebSocket? _data;
+  RelayDataSocket? _data;
   int? _relayEpoch;
   // Only matching relay.ready sets data readiness. Data loss invalidates the
   // whole tunnel; the carrier obtains a fresh assignment and Noise session.
@@ -587,20 +592,24 @@ class RelayTransport implements LeaseAwareTransport {
   }
 
   Future<void> _attach(Uri endpoint, String ticket) async {
-    final WebSocket socket;
+    final RelayDataSocket socket;
     try {
-      socket = await _connector(endpoint, _timeout);
+      if (_isolateDataSocket) {
+        socket = await IsolateRelayDataSocket.connect(endpoint, _timeout);
+      } else {
+        socket = DirectRelayDataSocket(await _connector(endpoint, _timeout));
+      }
     } on Object {
       _fail(const RemoteTransportClosed('CONNECTION_FAILED', 'Relay data socket failed.'));
       return;
     }
     if (_closed) {
-      unawaited(socket.close(1000).catchError((Object _) {}));
+      unawaited(socket.close(1000));
       return;
     }
     _data = socket;
     socket.listen(
-      (raw) {
+      onData: (Object? raw) {
         if (identical(_data, socket)) _onDataMessage(raw);
       },
       onError: (Object _) {
@@ -613,7 +622,6 @@ class RelayTransport implements LeaseAwareTransport {
           _fail(RemoteTransportClosed('CONNECTION_FAILED', 'Relay data socket closed.', closeCode: socket.closeCode));
         }
       },
-      cancelOnError: true,
     );
     try {
       _sendData('relay.attach', {
@@ -681,7 +689,7 @@ class RelayTransport implements LeaseAwareTransport {
     final encoded = encodeRelayDataFrame(frame, _limits);
     _trace('data-out', frame.toJson());
     final socket = _data;
-    if (socket == null || socket.readyState != WebSocket.open) {
+    if (socket == null || !socket.isOpen) {
       throw const RemoteTransportException('CONNECTION_FAILED', 'Relay data socket is not open.');
     }
     try {
@@ -714,7 +722,7 @@ class RelayTransport implements LeaseAwareTransport {
   /// provisional failed attempt never registers a recoverable data plane.
   void confirmWebRtcDataPlane(bool Function() isAlive) => _webRtcAlive = isAlive;
 
-  bool get _dataPlaneAlive => _webRtcAlive?.call() ?? (_dataReady && _data?.readyState == WebSocket.open);
+  bool get _dataPlaneAlive => _webRtcAlive?.call() ?? (_dataReady && _data?.isOpen == true);
 
   @override
   void markSecureReady() {
@@ -964,7 +972,7 @@ class RelayTransport implements LeaseAwareTransport {
     final socket = _socket;
     _data = null;
     _socket = null;
-    unawaited(data?.close(1000).catchError((Object _) {}));
+    unawaited(data?.close(1000));
     unawaited(socket?.close(1000).catchError((Object _) {}));
   }
 

@@ -79,7 +79,7 @@ List<SessionSummary> _running(String id) => [
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('remote enhancements are opt-in and independent of the remote link signal', () async {
+  test('remote protections stay independent of the remote link signal', () async {
     SharedPreferences.setMockInitialValues({});
     final calls = <String>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -91,16 +91,28 @@ void main() {
     final container = ProviderContainer(overrides: [operatingSystemProvider.overrideWithValue('android')]);
     addTearDown(container.dispose);
     container.listen(remoteBackgroundProvider, (_, _) {});
-    expect(await container.read(remoteBackgroundOptionsProvider.future), (audio: false, location: false));
-    expect(calls, isEmpty);
+    expect(await container.read(remoteBackgroundOptionsProvider.future), (
+      audio: false,
+      location: false,
+      keepAlive: true,
+    ));
+    await container.pump();
+    expect(calls, ['setRemoteKeepAlive:true']);
 
     final options = container.read(remoteBackgroundOptionsProvider.notifier);
     await options.setAudio(true);
     await options.setLocation(true);
     await options.setAudio(false);
+    await options.setKeepAlive(false);
     await container.pump();
-    expect(calls, ['setRemoteAudio:true', 'setRemoteLocation:true', 'setRemoteAudio:false']);
-    expect(container.read(remoteBackgroundOptionsProvider).value, (audio: false, location: true));
+    expect(calls, [
+      'setRemoteKeepAlive:true',
+      'setRemoteAudio:true',
+      'setRemoteLocation:true',
+      'setRemoteAudio:false',
+      'setRemoteKeepAlive:false',
+    ]);
+    expect(container.read(remoteBackgroundOptionsProvider).value, (audio: false, location: true, keepAlive: false));
   });
 
   test('HarmonyOS keeps the remote link with background audio unless turned off', () async {
@@ -115,7 +127,11 @@ void main() {
     final container = ProviderContainer(overrides: [operatingSystemProvider.overrideWithValue('ohos')]);
     addTearDown(container.dispose);
     container.listen(remoteBackgroundProvider, (_, _) {});
-    expect(await container.read(remoteBackgroundOptionsProvider.future), (audio: true, location: false));
+    expect(await container.read(remoteBackgroundOptionsProvider.future), (
+      audio: true,
+      location: false,
+      keepAlive: true,
+    ));
     await container.pump();
     expect(calls, ['setRemoteAudio:true']);
 
@@ -130,6 +146,7 @@ void main() {
     final signals = <bool>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'setRemoteKeepAlive') return null;
       expect(call.method, 'setRemoteActive');
       signals.add(call.arguments as bool);
       return null;
@@ -208,13 +225,18 @@ void main() {
     expect(first.snapshots, hasLength(1));
     first.snapshots[0].complete(const []);
     await container.pump();
-    expect(calls, ['setRemoteActive:true']);
+    expect(calls, ['setRemoteKeepAlive:true', 'setRemoteActive:true']);
 
     // Live turn start/end transitions setRemoteWorkActive cleanly.
     await host.proof(first, session: 's1', running: true);
-    expect(calls, ['setRemoteActive:true', 'setRemoteWorkActive:true']);
+    expect(calls, ['setRemoteKeepAlive:true', 'setRemoteActive:true', 'setRemoteWorkActive:true']);
     await host.proof(first, session: 's1');
-    expect(calls, ['setRemoteActive:true', 'setRemoteWorkActive:true', 'setRemoteWorkActive:false']);
+    expect(calls, [
+      'setRemoteKeepAlive:true',
+      'setRemoteActive:true',
+      'setRemoteWorkActive:true',
+      'setRemoteWorkActive:false',
+    ]);
 
     // Replacement client carries a running turn from initial snapshot, then releases on disconnect.
     link.replaceClient(second);
@@ -312,10 +334,7 @@ void main() {
     addTearDown(link.close);
 
     final ohosContainer = ProviderContainer(
-      overrides: [
-        operatingSystemProvider.overrideWithValue('ohos'),
-        hostLinkProvider(_host).overrideWithValue(link),
-      ],
+      overrides: [operatingSystemProvider.overrideWithValue('ohos'), hostLinkProvider(_host).overrideWithValue(link)],
     );
     ohosContainer.listen(remoteBackgroundProvider, (_, _) {});
     await ohosContainer.read(activeHostProvider.notifier).ready;
@@ -338,6 +357,9 @@ void main() {
     addTearDown(androidContainer.dispose);
     androidContainer.listen(remoteBackgroundProvider, (_, _) {});
     await androidContainer.read(activeHostProvider.notifier).ready;
+    await androidContainer.read(remoteBackgroundOptionsProvider.future);
+    await androidContainer.pump();
+    calls.clear();
     link.setPhase(HostLinkPhase.connected, client: client);
     await Future<void>.delayed(Duration.zero);
     await androidContainer.pump();
